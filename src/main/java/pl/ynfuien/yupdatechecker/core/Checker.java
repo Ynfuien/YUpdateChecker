@@ -4,6 +4,7 @@ import com.google.common.hash.HashCode;
 import com.google.common.hash.Hashing;
 import com.google.common.io.Files;
 import org.bukkit.Bukkit;
+import org.bukkit.Server;
 import org.bukkit.World;
 import pl.ynfuien.ydevlib.messages.YLogger;
 import pl.ynfuien.yupdatechecker.YUpdateChecker;
@@ -15,6 +16,7 @@ import pl.ynfuien.yupdatechecker.core.modrinth.model.ProjectVersion;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -269,14 +271,13 @@ public class Checker {
     private List<ProjectFile> getDataPackFiles() {
         List<ProjectFile> result = new ArrayList<>();
 
-        for (World world : Bukkit.getWorlds()) {
-            File folder = world.getWorldFolder();
-            File dataPacksFolder = new File(folder, "datapacks");
+        for (File root : getDataPackRoots()) {
+            File dataPacksFolder = new File(root, "datapacks");
             if (!dataPacksFolder.exists()) continue;
 
             File[] zips = dataPacksFolder.listFiles((dir, name) -> name.endsWith(".zip"));
             if (zips == null) {
-                YLogger.error(String.format("Couldn't read datapack files of world '%s'!", world.getName()));
+                YLogger.error(String.format("Couldn't read datapack files in '%s'!", dataPacksFolder));
                 continue;
             }
 
@@ -288,6 +289,20 @@ public class Checker {
         }
 
         return result;
+    }
+
+    private List<File> getDataPackRoots() {
+        try {
+            // Paper 26.1+ keeps datapacks in the shared level directory, above the dimension folders.
+            Path levelDirectory = (Path) Server.class.getMethod("getLevelDirectory").invoke(Bukkit.getServer());
+            return List.of(levelDirectory.toFile());
+        } catch (NoSuchMethodException ignored) {
+            // Older Paper versions expose the datapack root through the world folder.
+        } catch (ReflectiveOperationException e) {
+            YLogger.error(String.format("Couldn't get the server level directory: %s", e));
+        }
+
+        return Bukkit.getWorlds().stream().map(World::getWorldFolder).toList();
     }
 
     public boolean isCheckRunning() {
